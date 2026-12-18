@@ -22,6 +22,7 @@ O instalador sai em **Releases** (`ItecnoDesk-1.5.3.exe`) e em **Artifacts**.
 |---|---|
 | Servidor, opções escondidas, idioma | `src/itecno.rs` |
 | Chave do servidor | `patches/hbb_common.patch` (`RS_PUB_KEY`) |
+| Painel (login, dispositivos, logs) | `painel/` — ver `painel/LEIA-ME.md` |
 | Ícone / logo | `brand/icon.svg`, `brand/logo.svg`, `brand/logo_dark.svg` |
 
 ## Licença

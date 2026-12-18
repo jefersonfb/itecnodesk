@@ -1,0 +1,233 @@
+# Compila o ItecnoDesk (RustDesk personalizado Itecno) para Windows x64.
+# Roda sozinho a cada push e também em Actions > "ItecnoDesk - Windows" > Run workflow.
+# Resultado: aba Actions > execução > Artifacts, e a Release "itecnodesk-<versão>".
+name: ItecnoDesk - Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  RUSTDESK_REPO: rustdesk/rustdesk
+  RUSTDESK_SHA: 1210eb292c7b91b2435b7f53b5e4ae57a3805cca   # RustDesk 1.5.3
+  VERSION: "1.5.3"
+  RUST_VERSION: "1.75"
+  FLUTTER_VERSION: "3.24.5"
+  FLUTTER_BRIDGE_VERSION: "3.22.3"
+  FRB_VERSION: "1.80.1"
+  CARGO_EXPAND_VERSION: "1.0.95"
+  LLVM_VERSION: "15.0.6"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+
+jobs:
+  preparar:
+    name: Ícones + ponte Rust/Flutter
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Código do RustDesk
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.RUSTDESK_REPO }}
+          ref: ${{ env.RUSTDESK_SHA }}
+          submodules: recursive
+
+      - name: Personalização Itecno
+        uses: actions/checkout@v4
+        with:
+          path: itecno
+
+      - name: Aplicar personalização
+        run: python3 itecno/apply.py
+
+      - name: Dependências
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y clang cmake curl gcc git g++ libclang-dev libgtk-3-dev llvm-dev \
+            nasm ninja-build pkg-config wget librsvg2-bin imagemagick fonts-dejavu-core
+
+      - name: Gerar ícones e logos
+        run: bash itecno/brand/gerar.sh brand-out
+
+      - name: Upload ícones
+        uses: actions/upload-artifact@v4
+        with:
+          name: brand
+          path: brand-out
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt
+
+      - name: Flutter (ponte)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_BRIDGE_VERSION }}
+
+      - name: Ferramentas da ponte
+        run: |
+          cargo install cargo-expand --version ${{ env.CARGO_EXPAND_VERSION }} --locked
+          cargo install flutter_rust_bridge_codegen --version ${{ env.FRB_VERSION }} --features "uuid" --locked
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          pushd flutter && flutter pub get && popd
+
+      - name: Gerar ponte
+        run: |
+          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+          cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+
+      - name: Upload ponte
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge
+          path: |
+            ./src/bridge_generated.rs
+            ./src/bridge_generated.io.rs
+            ./flutter/lib/generated_bridge.dart
+            ./flutter/lib/generated_bridge.freezed.dart
+            ./flutter/macos/Runner/bridge_generated.h
+            ./flutter/ios/Runner/bridge_generated.h
+
+  windows:
+    name: Compilar Windows x64
+    needs: preparar
+    runs-on: windows-2022
+    steps:
+      - name: Git sem conversão de fim de linha
+        run: git config --global core.autocrlf false
+
+      - name: Código do RustDesk
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.RUSTDESK_REPO }}
+          ref: ${{ env.RUSTDESK_SHA }}
+          submodules: recursive
+
+      - name: Personalização Itecno
+        uses: actions/checkout@v4
+        with:
+          path: itecno
+
+      - name: Aplicar personalização
+        shell: bash
+        run: python3 itecno/apply.py
+
+      - name: Baixar ponte
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge
+          path: ./
+
+      - name: Baixar ícones
+        uses: actions/download-artifact@v4
+        with:
+          name: brand
+          path: brand-out
+
+      - name: Aplicar ícones
+        shell: bash
+        run: cp -rf brand-out/. . && ls -l res/icon.ico flutter/assets/logo.png
+
+      - name: LLVM
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
+
+      - name: Engine Flutter do RustDesk
+        run: |
+          flutter precache --windows
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          mv -Force windows-x64-release/* C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+      - name: Patch do Flutter
+        shell: bash
+        run: |
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
+          cd $(dirname $(dirname $(which flutter)))
+          git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt
+
+      - name: vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: false
+
+      - name: Bibliotecas vcpkg
+        shell: bash
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        run: |
+          if ! $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "== $f"; tail -n 50 "$f"; done
+            exit 1
+          fi
+
+      - name: Compilar ItecnoDesk
+        run: |
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+          mv ./flutter/build/windows/x64/runner/Release ./rustdesk
+          if (-not (Test-Path ./rustdesk/ItecnoDesk.exe)) { throw "ItecnoDesk.exe nao foi gerado" }
+          try {
+            Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+            Expand-Archive usbmmidd_v2.zip -DestinationPath .
+            Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+            Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+            mv -Force .\usbmmidd_v2 ./rustdesk
+          } catch { Write-Host "usbmmidd ignorado" }
+
+      - name: Gerar instalador único
+        shell: bash
+        run: |
+          runner_res=$(find . -name "Runner.res" | head -n1)
+          if [ -n "$runner_res" ]; then cp "$runner_res" ./libs/portable/Runner.res; fi
+          sed -i '/dpiAware/d' res/manifest.xml
+          pushd ./libs/portable
+          pip3 install -r requirements.txt
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/ItecnoDesk.exe
+          popd
+          mkdir -p ./SAIDA
+          mv ./target/release/rustdesk-portable-packer.exe ./SAIDA/ItecnoDesk-${VERSION}.exe
+          ls -l ./SAIDA
+
+      - name: Upload instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: ItecnoDesk-${{ env.VERSION }}-windows-x64
+          path: ./SAIDA/ItecnoDesk-${{ env.VERSION }}.exe
+          if-no-files-found: error
+
+      - name: Upload versão sem instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: ItecnoDesk-${{ env.VERSION }}-pasta
+          path: ./rustdesk
+
+      - name: Publicar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: itecnodesk-${{ env.VERSION }}
+          name: ItecnoDesk ${{ env.VERSION }}
+          body: Acesso remoto Itecno (servidor srvcloud.ddns.net). Baixe o ItecnoDesk-${{ env.VERSION }}.exe.
+          files: ./SAIDA/ItecnoDesk-${{ env.VERSION }}.exe

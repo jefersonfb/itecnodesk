@@ -29,11 +29,30 @@ EDITS = [
         ('description = "RustDesk Remote Desktop"', 'description = "ItecnoDesk - Acesso Remoto Itecno"'),
         ('ProductName = "RustDesk"', 'ProductName = "ItecnoDesk"'),
         ('FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "ItecnoDesk - Acesso Remoto Itecno"'),
+        ('OriginalFilename = "rustdesk.exe"', 'OriginalFilename = "ItecnoDesk.exe"'),
+        ('LegalCopyright = "Copyright \u00a9 2026 Purslane Tech Pte. Ltd. All rights reserved."',
+         'LegalCopyright = "Itecno Tecnologia da Informacao"'),
+    ]),
+    # Instalador unico (o .exe que o cliente baixa)
+    ("libs/portable/Cargo.toml", [
+        ('ProductName = "RustDesk"', 'ProductName = "ItecnoDesk"'),
+        ('FileDescription = "RustDesk Remote Desktop"', 'FileDescription = "ItecnoDesk - Acesso Remoto Itecno"'),
+        ('OriginalFilename = "rustdesk.exe"', 'OriginalFilename = "ItecnoDesk.exe"'),
+        ('LegalCopyright = "Copyright \u00a9 2026 Purslane Tech Pte. Ltd. All rights reserved."',
+         'LegalCopyright = "Itecno Tecnologia da Informacao"'),
+    ]),
+    # Nome do executavel: ItecnoDesk.exe (pasta %LOCALAPPDATA%\itecnodesk, janela do UAC etc.)
+    ("flutter/windows/CMakeLists.txt", [
+        ('set(BINARY_NAME "rustdesk")', 'set(BINARY_NAME "ItecnoDesk")'),
     ]),
     ("flutter/windows/runner/Runner.rc", [
         ('"FileDescription", "RustDesk Remote Desktop"', '"FileDescription", "ItecnoDesk - Acesso Remoto Itecno"'),
         ('"ProductName", "RustDesk"', '"ProductName", "ItecnoDesk"'),
         ('"CompanyName", "Purslane Tech Pte. Ltd."', '"CompanyName", "Itecno Tecnologia da Informacao"'),
+        ('"InternalName", "rustdesk"', '"InternalName", "ItecnoDesk"'),
+        ('"OriginalFilename", "rustdesk.exe"', '"OriginalFilename", "ItecnoDesk.exe"'),
+        ('"LegalCopyright", "Copyright \u00a9 2026 Purslane Tech Pte. Ltd. All rights reserved."',
+         '"LegalCopyright", "Itecno Tecnologia da Informacao"'),
     ]),
 ]
 
